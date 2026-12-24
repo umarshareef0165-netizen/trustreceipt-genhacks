@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrustReceipt — Verify before you trust</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#e2e8f0}
+.wrap{max-width:1080px;margin:auto;padding:24px}h1{font-size:42px;margin:8px 0}.sub{color:#94a3b8;max-width:760px;line-height:1.5}
+.badge{display:inline-block;background:#164e63;color:#a5f3fc;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:18px;margin-top:18px}
+textarea,input{width:100%;background:#0f172a;color:#e2e8f0;border:1px solid #475569;border-radius:10px;padding:11px;margin:6px 0 12px}
+textarea{min-height:220px;font-family:ui-monospace,monospace;font-size:13px;line-height:1.5}
+button{background:#0891b2;color:white;border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;margin:4px 4px 4px 0}
+button.ghost{background:#334155}button:hover{filter:brightness(1.15)}
+.score{font-size:64px;font-weight:900;line-height:1}.tier{font-size:22px;font-weight:800}
+.bar{height:14px;background:#334155;border-radius:99px;overflow:hidden;margin:12px 0}.bar>i{display:block;height:100%;transition:width .4s}
+.finding{border-left:4px solid #64748b;padding:9px 12px;margin:9px 0;background:#0f172a;border-radius:0 10px 10px 0}
+.fail{border-color:#ef4444}.warn{border-color:#f59e0b}.pass{border-color:#22c55e}.pts{float:right;color:#94a3b8;font-size:12px}
+small,.muted{color:#94a3b8;line-height:1.5}label{font-size:13px;font-weight:700;color:#cbd5e1}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.kv{display:flex;justify-content:space-between;border-bottom:1px solid #334155;padding:7px 0;font-size:14px}
+</style></head><body><div class="wrap">
+<span class="badge">GENHACKS DEMO · HEURISTIC ENGINE · NO LIVE AI</span>
+<h1>🧾 TrustReceipt</h1>
+<p class="sub">Verify a payment receipt or invoice <b>before you ship, pay, or trust it.</b> Paste the text from a payment screenshot / invoice email. TrustReceipt extracts the fields and runs deterministic, explainable checks — every point deducted is shown with its reason. This single-file demo analyses <b>pasted text only</b> (no image forensics, no bank connection).</p>
+
+<div class="grid">
+<section class="card">
+<h2>1 · Paste receipt / invoice text</h2>
+<div>
+<button class="ghost" onclick="loadSample('genuine')">Sample: clean receipt</button>
+<button class="ghost" onclick="loadSample('edited')">Sample: amount edited</button>
+<button class="ghost" onclick="loadSample('scam')">Sample: invoice scam</button>
+</div>
+<textarea id="input" placeholder="e.g. JazzCash&#10;Transaction Successful&#10;Amount: Rs 4,500&#10;To: Umar Shareef&#10;Transaction ID: 48291037561&#10;Date: 18 Dec 2026, 10:30 AM"></textarea>
+<div class="row">
+<div><label>Expected amount (optional, strongest check)</label><input id="expAmt" type="number" placeholder="4500"></div>
+<div><label>Expected receiver name (optional)</label><input id="expName" placeholder="Your name / shop name"></div>
+</div>
+<button onclick="run()">Verify receipt →</button>
+<button class="ghost" onclick="copyVerdict()">Copy shareable verdict</button>
+<p><small>Duplicate check: fingerprints are kept only in this browser (localStorage). Checking the exact same text twice flags “seen before” — seen-before ≠ fake; it means reuse, which is exactly what a seller needs to know.</small></p>
+</section>
+
+<section class="card" id="result">
+<h2>2 · Verdict</h2>
+<p class="muted">Load a sample and press Verify. A verdict appears here with extracted fields and every check explained.</p>
+</section>
+</div>
+
+<section class="card"><h2>How the score works</h2>
+<p class="muted">Start at 100. Deterministic rules deduct points: amount-in-words ≠ amount-in-figures, balance arithmetic that doesn't add up, expected amount/receiver mismatch, non-success status, future/stale date, malformed transaction ID, pressure language (“pay within 1 hour”, “don't tell anyone”), payment-method red flags (gift cards / crypto / wire to a new account / changed bank details), and duplicate fingerprint. ≥80 Likely genuine · 55–79 Suspicious · &lt;55 High risk · too few fields → Inconclusive. <b>Assist, not a guarantee:</b> always confirm money in your own banking app before shipping.</p></section>
+</div>
+
+<script id="logic">
+"use strict";
+const WORDS={zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90};
+function wordsToNumber(s){
+  if(!s) return null;
+  let total=0,current=0,seen=false;
+  for(const w of s.toLowerCase().replace(/[-,]/g," ").split(/\s+/)){
+    if(w in WORDS){current+=WORDS[w];seen=true;}
+    else if(w==="hundred"){current=(current||1)*100;seen=true;}
+    else if(w==="thousand"){total+=(current||1)*1000;current=0;seen=true;}
+    else if(w==="million"||w==="lakh"){total+=(current||1)*(w==="lakh"?100000:1000000);current=0;seen=true;}
+    else if(w==="and"||w==="rupees"||w==="dollars"||w==="only"||w==="pkr"||w==="cad"||w==="rs"){}
+    else if(w===""){ }
+    else return null;
+  }
+  return seen?total+current:null;
+}
+function num(s){return s==null?null:parseFloat(String(s).replace(/,/g,""));}
+function extractFields(text){
+  const t=text||"";
+  const amt=t.match(/(?:amount|total|paid|payment)\s*[:\-]?\s*(?:rs\.?|pkr|cad|usd|\$)?\s*([\d,]+(?:\.\d{1,2})?)/i)
+         ||t.match(/(?:rs\.?|pkr|cad|usd|\$)\s*([\d,]+(?:\.\d{1,2})?)/i);
+  const words=t.match(/(?:amount in words|in words)\s*[:\-]\s*([a-z\- ,]+)/i);
+  const prev=t.match(/(?:previous|opening) balance\s*[:\-]?\s*(?:rs\.?|pkr|\$)?\s*([\d,]+(?:\.\d+)?)/i);
+  const bal=t.match(/(?:new|current|remaining) balance\s*[:\-]?\s*(?:rs\.?|pkr|\$)?\s*([\d,]+(?:\.\d+)?)/i);
+  const txn=t.match(/(?:transaction id|txn id|tid|reference(?: no)?|invoice (?:no|number|#))\s*[:#\-]?\s*([A-Za-z0-9\-]{4,})/i);
+  const to=t.match(/(?:^|\n)\s*(?:to|receiver|payee|beneficiary|paid to)\s*[:\-]\s*(.+)/i);
+  const from=t.match(/(?:^|\n)\s*(?:from|sender|payer|paid by)\s*[:\-]\s*(.+)/i);
+  const dateM=t.match(/(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2},?\s+\d{4})/i);
+  const provider=/jazzcash/i.test(t)?"JazzCash":/easypaisa/i.test(t)?"Easypaisa":/paypal/i.test(t)?"PayPal":/interac|e-?transfer/i.test(t)?"Interac e-Transfer":/bank|iban/i.test(t)?"Bank transfer":"Unknown";
+  const status=/\b(successful|success|completed|confirmed|paid)\b/i.test(t)?"successful":/\b(pending|processing|in progress)\b/i.test(t)?"pending":/\b(failed|declined|reversed|cancelled|canceled)\b/i.test(t)?"failed":"unknown";
+  let date=null; if(dateM){const d=new Date(dateM[1]); if(!isNaN(d)) date=d;}
+  return {provider,amount:amt?num(amt[1]):null,amountWords:words?words[1].trim():null,
+    amountWordsValue:words?wordsToNumber(words[1]):null,prevBalance:prev?num(prev[1]):null,
+    balance:bal?num(bal[1]):null,txnId:txn?txn[1]:null,receiver:to?to[1].trim():null,
+    sender:from?from[1].trim():null,status,date:date?date.toISOString().slice(0,10):null};
+}
+function fingerprint(text){let h=5381;const s=(text||"").toLowerCase().replace(/\s+/g," ").trim();
+  for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return "tr-"+h.toString(16);}
+function verifyReceipt(text,opts){
+  opts=opts||{};const now=opts.now?new Date(opts.now):new Date();
+  const f=extractFields(text),findings=[];let score=100;
+  const add=(level,pts,msg)=>{findings.push({level,pts,msg});score-=pts;};
+  const fieldCount=[f.amount,f.txnId,f.receiver,f.date,f.status!=="unknown"?1:null].filter(v=>v!=null).length;
+  if(f.amountWordsValue!=null&&f.amount!=null){
+    if(Math.abs(f.amountWordsValue-f.amount)>0.01)add("fail",35,`Amount mismatch: figures say ${f.amount} but words say “${f.amountWords}” (${f.amountWordsValue}). Classic amount-edit tell.`);
+    else add("pass",0,"Amount in words matches amount in figures.");
+  }
+  if(f.prevBalance!=null&&f.balance!=null&&f.amount!=null){
+    const expected=Math.round((f.prevBalance-f.amount)*100)/100;
+    if(Math.abs(expected-f.balance)>0.01)add("fail",25,`Balance arithmetic fails: ${f.prevBalance} − ${f.amount} = ${expected}, not the stated ${f.balance}.`);
+    else add("pass",0,"Balance arithmetic adds up.");
+  }
+  if(opts.expectedAmount!=null&&opts.expectedAmount!==""&&f.amount!=null){
+    if(Math.abs(Number(opts.expectedAmount)-f.amount)>0.01)add("fail",40,`Expected-amount mismatch: you expected ${opts.expectedAmount}, receipt says ${f.amount}. Do not ship on this.`);
+    else add("pass",0,"Amount matches what you expected.");
+  }
+  if(opts.expectedReceiver&&f.receiver){
+    if(!f.receiver.toLowerCase().includes(String(opts.expectedReceiver).toLowerCase().trim()))
+      add("fail",40,`Receiver mismatch: receipt is to “${f.receiver}”, not “${opts.expectedReceiver}”. This payment may not be for you at all.`);
+    else add("pass",0,"Receiver matches your name/shop.");
+  }
+  if(f.status==="pending")add("fail",30,"Status is PENDING/processing — money has not landed. Wait for success + balance credit.");
+  else if(f.status==="failed")add("fail",45,"Status says FAILED/declined/reversed. This is not proof of payment.");
+  else if(f.status==="successful")add("pass",0,"Status wording says successful/completed.");
+  else add("warn",10,"No clear success status found in the text.");
+  if(f.date){
+    const d=new Date(f.date),days=(now-d)/86400000;
+    if(days<-1)add("fail",25,`Date ${f.date} is in the future — a real receipt cannot be dated ahead.`);
+    else if(days>30)add("warn",15,`Date ${f.date} is ${Math.floor(days)} days old — stale for a “just paid” claim. Ask for a fresh receipt.`);
+    else add("pass",0,`Date ${f.date} is plausible.`);
+  } else add("warn",8,"No readable date found.");
+  if(f.txnId){
+    if(/^\d+$/.test(f.txnId)&&f.txnId.length<8)add("warn",15,`Transaction ID “${f.txnId}” is unusually short (${f.txnId.length} digits). Ask the buyer for the full ID to check in your app.`);
+    else add("pass",0,`Transaction ID present (${f.txnId}) — verify this exact ID in your own app.`);
+  } else add("warn",12,"No transaction/reference ID found — you have nothing to cross-check in your banking app.");
+  const t=(text||"").toLowerCase();
+  if(/(urgent|immediately|within (1|one|2|two) hours?|act now|final notice|account will be (closed|blocked|suspended)|don't tell|do not tell|keep this secret)/.test(t))
+    add("warn",20,"Pressure/secrecy language detected — a hallmark of payment scams. Slow down and verify independently.");
+  if(/(gift ?cards?|bitcoin|crypto|wire transfer|western union|moneygram)/.test(t))
+    add("fail",30,"Payment-method red flag: gift cards / crypto / wire demanded. Legitimate invoices rarely insist on these.");
+  if(/(bank (details|account) (have )?changed|new bank account|updated payment details|pay to (this|the following) new account)/.test(t))
+    add("fail",30,"“Bank details changed” — the #1 invoice-fraud pattern. Call the supplier on a known number before paying.");
+  if(/(pay (a |the )?(small )?(fee|charge) to (release|unlock|receive)|release fee|clearance fee)/.test(t))
+    add("fail",35,"Advance-fee pattern: paying a fee to “release” money. Real payments don't work this way.");
+  if(opts.seenBefore)add("warn",25,"Duplicate fingerprint: this exact receipt text was checked before. Reuse across sellers is a strong scam signal (seen-before alone ≠ fake — combine with other findings).");
+  score=Math.max(0,Math.min(100,score));
+  let tier;
+  if(fieldCount<2)tier="Inconclusive";
+  else if(score>=80)tier="Likely genuine";
+  else if(score>=55)tier="Suspicious";
+  else tier="High risk";
+  const next=tier==="Likely genuine"?"Still confirm the credit + transaction ID in your own app, then ship."
+    :tier==="Suspicious"?"Ask buyer for the original in-app screenshot + transaction ID, and wait for actual balance credit before shipping."
+    :tier==="High risk"?"Do NOT ship/pay. Ask for payment you can verify in your own app; if pressured, walk away."
+    :"Too little readable detail. Ask for a clearer, complete receipt (amount, receiver, ID, date, status).";
+  return {score,tier,fields:f,findings,next,fingerprint:fingerprint(text)};
+}
+if(typeof module!=="undefined")module.exports={extractFields,verifyReceipt,wordsToNumber,fingerprint};
+</script>
+<script>
+const SAMPLES={
+genuine:`JazzCash
+Transaction Successful
+Amount: Rs 4,500
+Amount in words: four thousand five hundred rupees only
+From: Ahmed Raza
+To: Umar Shareef
+Transaction ID: 48291037561
+Date: 18 Dec 2026
+Previous Balance: Rs 20,000
+New Balance: Rs 15,500`,
+edited:`Easypaisa
+Transaction Successful
+Amount: Rs 14,500
+Amount in words: four thousand five hundred rupees only
+From: Ahmed Raza
+To: Umar Shareef
+Transaction ID: 12345
+Date: 18 Dec 2026
+Previous Balance: Rs 20,000
+New Balance: Rs 15,500`,
+scam:`URGENT: Final notice - invoice payment overdue.
+Amount: $2,850
+To: Accounts Payable
+Invoice No: INV-991
+Date: 18 Dec 2026
+Our bank details have changed - pay to this new account by wire transfer within 1 hour. Do not tell anyone, keep this secret or your account will be blocked.`};
+let lastVerdict="";
+function loadSample(k){document.getElementById('input').value=SAMPLES[k];
+  document.getElementById('expAmt').value=k==='scam'?'':'4500';
+  document.getElementById('expName').value=k==='scam'?'':'Umar Shareef';run();}
+function esc(s){return String(s==null?'—':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function run(){
+  const text=document.getElementById('input').value;
+  const fp=fingerprint(text);
+  let seen=[];try{seen=JSON.parse(localStorage.getItem('trustreceipt-seen')||'[]');}catch(e){}
+  const seenBefore=seen.includes(fp);
+  const r=verifyReceipt(text,{expectedAmount:document.getElementById('expAmt').value||null,
+    expectedReceiver:document.getElementById('expName').value||null,seenBefore});
+  if(!seenBefore){seen.push(fp);try{localStorage.setItem('trustreceipt-seen',JSON.stringify(seen.slice(-200)));}catch(e){}}
+  const color=r.tier==='Likely genuine'?'#22c55e':r.tier==='Suspicious'?'#f59e0b':r.tier==='High risk'?'#ef4444':'#94a3b8';
+  const f=r.fields;
+  lastVerdict=`TrustReceipt verdict: ${r.tier} (${r.score}/100). ${r.next} Fingerprint ${r.fingerprint}. (Heuristic assist, not a guarantee — confirm in your banking app.)`;
+  document.getElementById('result').innerHTML=`
+   <h2>2 · Verdict</h2>
+   <div class="score" style="color:${color}">${r.score}<span style="font-size:20px;color:#94a3b8">/100</span></div>
+   <div class="tier" style="color:${color}">${esc(r.tier)}</div>
+   <div class="bar"><i style="width:${r.score}%;background:${color}"></i></div>
+   <p><b>What to do next:</b> ${esc(r.next)}</p>
+   <h3>Extracted fields</h3>
+   ${[['Provider',f.provider],['Amount',f.amount],['Receiver',f.receiver],['Sender',f.sender],['Transaction ID',f.txnId],['Date',f.date],['Status',f.status],['Fingerprint',r.fingerprint]].map(([k,v])=>`<div class="kv"><span class="muted">${k}</span><b>${esc(v)}</b></div>`).join('')}
+   <h3>Checks (explainable)</h3>
+   ${r.findings.length?r.findings.map(x=>`<div class="finding ${x.level}"><span class="pts">${x.pts?'−'+x.pts+' pts':'✓ pass'}</span>${esc(x.msg)}</div>`).join(''):'<p class="muted">No checks could run.</p>'}
+   <p><small>Heuristic demo on pasted text — no live AI, no bank/JazzCash/Easypaisa integration. Probabilistic assist only; the ground truth is the credit in your own app.</small></p>`;
+}
+function copyVerdict(){if(!lastVerdict){alert('Run a verification first.');return;}
+  navigator.clipboard&&navigator.clipboard.writeText(lastVerdict);alert('Copied:\n\n'+lastVerdict);}
+loadSample('edited');
+</script></body></html>
